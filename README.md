@@ -1,12 +1,23 @@
 <p align="center">
-  <img src="https://query.farm/media-kit/products/vgi/vgi-logo.png" alt="Vector Gateway Interface (VGI)" width="320">
+  <a href="https://query.farm">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://query.farm/media-kit/logo/wordmark-dark.svg">
+      <img src="https://query.farm/media-kit/logo/wordmark-light.svg" alt="Query.Farm" width="300">
+    </picture>
+  </a>
 </p>
 
-<p align="center"><em>A <a href="https://query.farm">Query.Farm</a> VGI worker for DuckDB.</em></p>
+<h1 align="center">Parse Source Code with Tree-sitter — Symbols, Imports & Comments in DuckDB</h1>
 
-# Parse Source Code with Tree-sitter — Symbols, Imports & Comments in DuckDB
+<p align="center">
+  <a href="https://github.com/Query-farm/vgi-code/actions/workflows/ci.yml"><img src="https://github.com/Query-farm/vgi-code/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Query-farm/vgi-code/releases/latest"><img src="https://img.shields.io/github/v/release/Query-farm/vgi-code?sort=semver&color=45632F" alt="Latest release"></a>
+  <a href="https://query.farm/products/orchard/connectors/code/"><img src="https://img.shields.io/badge/docs-Orchard-D9A441" alt="Documentation on Orchard"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="https://query.farm/vgi/"><img src="https://query.farm/media-kit/shields/vgi-worker.svg" alt="vgi worker: query.farm" height="20"></a>
+</p>
 
-> **vgi-code** · a [Query.Farm](https://query.farm) VGI worker · powered by tree-sitter
+<p align="center"><b>vgi-code</b> · a <a href="https://query.farm/vgi/">VGI</a> worker by <a href="https://query.farm">Query.Farm</a></p>
 
 A [VGI](https://query.farm) worker (Rust, a compiled binary) that brings
 **source-code structure** — symbols, imports, comments, string literals, line
@@ -15,172 +26,60 @@ queries — to DuckDB / SQL over Apache Arrow. DuckDB launches the worker and ta
 to it over Arrow IPC; the functions appear under the catalog `code`, schema
 `main`.
 
-Parsing is powered by [tree-sitter](https://crates.io/crates/tree-sitter) and a
-curated set of grammar crates. Source is treated as **text** (never executed),
-and tree-sitter is an **error-recovering** parser, so malformed input is parsed
-best-effort and never crashes the worker.
-
-```sql
-LOAD vgi;
-ATTACH 'code' (TYPE vgi, LOCATION 'github-auto://Query-farm/vgi-code@v0.5.0');
-SET search_path = 'code.main';
-
--- Infer a language from a filename.
-SELECT language_of('main.rs');                 -- → 'rust'
-
--- Per-row analysis of a source column.
-SELECT path,
-       count_functions(content, language_of(path)) AS fns,
-       loc(content, language_of(path))            AS code_lines
-FROM files;
-
--- One import per row.
-SELECT UNNEST(extract_imports(content, 'python')) FROM files;
-
--- The power feature: run any tree-sitter query.
-SELECT UNNEST(ts_query(content, 'rust',
-       '(function_item name: (identifier) @n)')) FROM files;
-
--- Structural symbols of one document (table function).
-SELECT * FROM symbols('fn add(a:i32,b:i32)->i32{a+b}', 'rust');
--- kind     | name | start_line | end_line
--- function | add  |          1 |        1
-
--- Arbitrary query matches as rows.
-SELECT * FROM ts_nodes('func A(){}', 'go', '(function_declaration) @f');
-
--- Combine them: a call graph from symbols' function spans + ts_nodes' call sites.
-SELECT s.name AS caller, c.text AS callee
-FROM symbols(E'fn main() {\n    run();\n}\nfn run() {\n    log();\n}\n', 'rust') AS s
-JOIN ts_nodes(E'fn main() {\n    run();\n}\nfn run() {\n    log();\n}\n', 'rust',
-              '(call_expression function: (identifier) @callee)') AS c
-  ON c.start_line BETWEEN s.start_line AND s.end_line
-WHERE s.kind = 'function'
-ORDER BY c.start_line;
--- caller | callee
--- main   | run
--- run    | log
-
--- Discover what the worker can parse.
-SELECT * FROM supported_languages();
-```
-
-## Executed notebooks
-
-See [the SQL and visualization examples](notebooks/README.md) for a portable,
-executed walkthrough of parser recovery, function review and nested line spans.
+<p align="center">
+  <a href="https://query.farm/products/orchard/connectors/code/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://query.farm/media-kit/products/orchard/orchard-banner-dark.png">
+      <img src="https://query.farm/media-kit/products/orchard/orchard-banner-light.png" alt="Documentation and hosting on Orchard: every function and table with runnable examples; run it yourself or let Query.Farm host it" width="640">
+    </picture>
+  </a>
+</p>
 
 ## Quick start
 
-Every [GitHub release](https://github.com/Query-farm/vgi-code/releases) ships a prebuilt worker binary. The `vgi` extension downloads the one for your platform, checks its SHA-256 and caches it, so there is nothing to install besides DuckDB:
-
 ```sql
-INSTALL vgi FROM community;
-LOAD vgi;
+SET allow_extension_repositories = 'allowed';
 
-ATTACH 'code' AS code (TYPE vgi, LOCATION 'github-auto://Query-farm/vgi-code@v0.5.0');
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
+    WITH PREFIX 'https://duckdb-extensions.query.farm';
+
+INSTALL vgi FROM query_farm;
+LOAD vgi FROM query_farm;
+
+ATTACH 'code' AS code (
+  TYPE vgi,
+  LOCATION 'github-auto://Query-farm/vgi-code'
+);
 
 -- Detect a file's language from its extension.
 SELECT code.main.language_of('src/main.rs');
 
--- Count the lines of code (excluding blank and comment lines) in a Rust source string.
+-- Count the lines of code (excluding blank and comment lines) in a Rust
+-- source string.
 SELECT code.main.loc('fn a() {}
 // note
 fn b() {}
 ', 'rust');
+
+-- Count the function definitions in a Python source string.
+SELECT code.main.count_functions('def a(): pass
+def b(): pass
+', 'python');
 ```
 
-Prebuilt binaries cover macOS (Apple silicon), Linux (x86-64 and arm64). `github-auto://` needs an explicit release tag; change `@v0.5.0` to move to a newer release.
+## Documentation
 
-### Other ways to run it
+- **[Orchard: Parse Source Code with Tree-sitter — Symbols, Imports & Comments](https://query.farm/products/orchard/connectors/code/)**: every function and table, with examples you can run, and setup for each way to run the worker (release binary, signed Docker image, or your own server).
+- [Catalog reference](https://query.farm/products/orchard/connectors/code/#catalog): the full list of functions and tables with their arguments and columns.
+- [Executed notebooks](notebooks/README.md): worked analyses using the published worker.
+- [What is VGI?](https://query.farm/vgi/): the protocol that connects workers like this one to DuckDB.
 
-- **Docker** (the image bundles the worker; needs a container runtime):
-
-  ```sql
-  ATTACH 'code' AS code (TYPE vgi, LOCATION 'docker://ghcr.io/query-farm/vgi-code:0.5.0');
-  ```
-
-- **Manual download.** Download the archive for your platform from the [releases page](https://github.com/Query-farm/vgi-code/releases), verify it against its `.sha256` file (a cosign `.cosign.bundle` is published alongside), unpack it, and set `LOCATION` to the path of the extracted worker executable.
-
-### Build from source
-
-To build the worker yourself, see [Building & testing](#building--testing).
-
-## Functions
-
-### Scalar (positional-only)
-
-| Function | Returns | Description |
-| --- | --- | --- |
-| `language_of(filename)` | `VARCHAR` | Language inferred from the file extension (`NULL` if unknown). |
-| `count_lines(source)` | `INT` | Total physical lines. |
-| `loc(source, language)` | `INT` | Lines of code: non-blank, non-comment lines. |
-| `count_functions(source, language)` | `INT` | Function / method definition count. |
-| `extract_imports(source, language)` | `VARCHAR[]` | Import / use / require statements. |
-| `extract_comments(source, language)` | `VARCHAR[]` | Comment texts. |
-| `extract_strings(source, language)` | `VARCHAR[]` | String-literal texts. |
-| `ts_query(source, language, query)` | `VARCHAR[]` | Captured node texts of a tree-sitter query. |
-
-### Table (constant arguments, passed positionally)
-
-| Function | Columns | Description |
-| --- | --- | --- |
-| `symbols(source, language)` | `kind VARCHAR, name VARCHAR, start_line INT, end_line INT` | Functions, classes, methods, structs, enums, … |
-| `ts_nodes(source, language, query)` | `seq BIGINT, capture VARCHAR, text VARCHAR, start_line INT, end_line INT` | Every capture of a tree-sitter query. |
-| `supported_languages()` | `language VARCHAR` | Language ids the worker can parse. |
-
-> DuckDB table functions take **constant** arguments (no subqueries), so the
-> `source` passed to `symbols` / `ts_nodes` must be a constant-foldable
-> expression (a string literal). For per-row analysis of a column, use the
-> scalar functions (`count_functions`, `extract_imports`, `ts_query`, …).
-
-## Supported languages
-
-`rust`, `python`, `javascript`, `typescript`, `go`, `java`, `c`, `cpp`, `json`.
-The `language` argument is a string id (common aliases like `py`, `js`, `c++`
-are accepted). An unknown language is a clear error.
-
-## Behavior & robustness
-
-* Source is **text**, never executed.
-* tree-sitter is an **error-recovering** parser: malformed / truncated source is
-  parsed best-effort and yields whatever structure can be found — never a crash.
-* Input is **bounded** (16 MiB per source) to guard against pathological input.
-* `NULL` input → `NULL` output (scalars) or no rows (table functions).
-* An **unknown language** or a **malformed tree-sitter query** is a clear DuckDB
-  error (both are caller mistakes, not untrusted data).
-
-## Building & testing
-
-```sh
-cargo build --release                                    # build the worker
-cargo test --workspace                                   # unit + integration tests
-cargo clippy --all-targets --all-features -- -D warnings # lint
-cargo fmt --all -- --check                               # format check
-make test-sql                                            # DuckDB SQL end-to-end
-```
-
-`make test-sql` builds the release worker, points `VGI_CODE_WORKER` at it, and
-runs the [`haybarn-unittest`](https://pypi.org/project/haybarn-unittest/)
-sqllogictest suite under `test/sql/`. Install the runner once with
-`uv tool install --prerelease allow 'haybarn-unittest>=2.0.1rc3,<2.1'` (haybarn 2.0).
-
-## Licensing of dependencies
-
-The worker is MIT (see [LICENSE](LICENSE)). `tree-sitter` and every grammar crate
-(`tree-sitter-rust`, `-python`, `-javascript`, `-typescript`, `-go`, `-java`,
-`-c`, `-cpp`, `-json`) are MIT-licensed (a few are dual MIT/Apache-2.0), all
-compatible with this project's MIT license.
+<p align="center">
+  <a href="https://query.farm/vgi/"><img src="https://query.farm/media-kit/products/vgi/vgi-logo.png" alt="VGI: Vector Gateway Interface" width="160"></a>
+</p>
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
-
----
-
-## Authorship & License
-
-Written by [Query.Farm](https://query.farm).
+MIT, see [LICENSE](LICENSE). Written by [Query.Farm](https://query.farm).
 
 Copyright 2026 Query Farm LLC - https://query.farm
-
